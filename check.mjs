@@ -9,6 +9,7 @@ const TARGETS = [
   { id: 'website', name: 'Website', url: 'https://nilelearn.com/', expect: '<html' },
   { id: 'api', name: 'Platform API and database', url: 'https://nilelearn.com/api/v1/site/resolve?host=addisclass.nilelearn.com', expect: 'addisclass' },
   { id: 'school', name: 'School website (Addis Class)', url: 'https://addisclass.nilelearn.com/', expect: '<html' },
+  { id: 'school-domain', name: 'School website on its own domain (addisclass.pro.et)', url: 'https://addisclass.pro.et/', expect: '<html' },
   { id: 'portal', name: 'School portal sign-in', url: 'https://portal.addisclass.pro.et/login', expect: '<html' },
   { id: 'exam', name: 'Exam platform', url: 'https://exam.nilelearn.com/', expect: '<html' },
   { id: 'exam-api', name: 'Exam API and database', url: 'https://exam.nilelearn.com/api/health', expect: '"status":"ok"' },
