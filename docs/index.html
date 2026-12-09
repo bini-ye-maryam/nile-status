@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nile Learn status</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600&family=Outfit:wght@350;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #ffffff; --mist: #f4f6f3; --line: #e3e8e2;
+    --ink: #17301f; --muted: #5d6f62; --green: #2f6b45; --ok: #3f8f5a;
+    --warn: #c58b1c; --bad: #b8432f; --none: #e3e8e2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #111813; --mist: #18211a; --line: #263128; --ink: #e8efe9; --muted: #9db0a2; --green: #7cc795; --ok: #59b076; --none: #263128; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.55 Outfit, system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 56px 24px 72px; }
+  h1, h2 { font-family: 'EB Garamond', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; }
+  h1 { font-size: 40px; margin: 0 0 6px; }
+  h2 { font-size: 24px; margin: 48px 0 14px; }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+  .banner { display: flex; gap: 14px; align-items: center; padding: 20px 22px; border-radius: 14px; background: var(--mist); font-size: 18px; font-weight: 500; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .up .dot, .dot.up { background: var(--ok); }
+  .down .dot, .dot.down { background: var(--bad); }
+  .list { margin-top: 28px; border-top: 1px solid var(--line); }
+  .svc { padding: 18px 0; border-bottom: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .name { font-weight: 500; flex: 1; }
+  .state { font-size: 14px; color: var(--muted); text-align: right; }
+  .state b { font-weight: 500; color: var(--ink); }
+  .state.bad b { color: var(--bad); }
+  .bars { display: flex; gap: 2px; margin-top: 12px; height: 28px; }
+  .bars i { flex: 1; border-radius: 2px; background: var(--none); }
+  .bars i.full { background: var(--ok); }
+  .bars i.some { background: var(--warn); }
+  .bars i.poor { background: var(--bad); }
+  .scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .err { font-size: 14px; color: var(--bad); margin-top: 6px; }
+  .incidents { list-style: none; padding: 0; margin: 0; }
+  .incidents li { padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .incidents .when { color: var(--muted); font-size: 14px; }
+  .empty { color: var(--muted); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 14px; }
+  footer a { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nile Learn status</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div class="banner" id="banner"><span class="dot"></span><span>Loading…</span></div>
+  <div class="list" id="list"></div>
+  <h2>Recent incidents</h2>
+  <ul class="incidents" id="incidents"></ul>
+  <footer>
+    Each service is checked about every five minutes from GitHub's computers, outside the server,
+    and a failure is retried once before it counts. Times are Addis Ababa time.
+    <a href="https://nilelearn.com">nilelearn.com</a>
+  </footer>
+</main>
+<script>
+const TZ = 'Africa/Addis_Ababa';
+const when = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const ago = (iso) => {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+};
+const span = (a, b) => {
+  const m = Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+};
+const pct = (days, n) => {
+  const keys = Object.keys(days).sort().slice(-n);
+  let c = 0, u = 0;
+  for (const k of keys) { c += days[k][0]; u += days[k][1]; }
+  return c ? (100 * u / c) : null;
+};
+const fmt = (p) => p == null ? '–' : (p === 100 ? '100' : p.toFixed(2)) + '%';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+async function load() {
+  let s;
+  try {
+    s = await (await fetch('status.json?' + Date.now(), { cache: 'no-store' })).json();
+  } catch {
+    document.getElementById('sub').textContent = 'The status could not be loaded. Try again in a minute.';
+    return;
+  }
+  const services = Object.entries(s.services).sort((a, b) => a[1].order - b[1].order);
+  const down = services.filter(([, v]) => !v.up);
+  document.getElementById('sub').textContent = `Last checked ${ago(s.updated)} (${when(s.updated)}).`;
+  const banner = document.getElementById('banner');
+  banner.className = 'banner ' + (down.length ? 'down' : 'up');
+  banner.lastElementChild.textContent = down.length
+    ? `${down.length} of ${services.length} services down: ${down.map(([, v]) => v.name).join(', ')}`
+    : `All ${services.length} services are working`;
+
+  const today = new Date();
+  const list = document.getElementById('list');
+  list.replaceChildren();
+  for (const [, v] of services) {
+    const svc = el('div', 'svc');
+    const row = el('div', 'row');
+    row.append(el('span', 'dot ' + (v.up ? 'up' : 'down')), el('span', 'name', v.name));
+    const st = el('span', 'state' + (v.up ? '' : ' bad'));
+    const b = el('b', null, v.up ? 'Working' : 'Down');
+    st.append(b, document.createTextNode(` · ${fmt(pct(v.days, 90))} over 90 days` + (v.up && v.ms != null ? ` · ${v.ms} ms` : '')));
+    row.append(st);
+    svc.append(row);
+    if (!v.up) svc.append(el('div', 'err', `${v.error} · since ${when(v.since)}`));
+    const bars = el('div', 'bars');
+    for (let i = 89; i >= 0; i--) {
+      const d = new Date(today); d.setUTCDate(d.getUTCDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const day = v.days[key];
+      const bar = el('i');
+      if (day) {
+        const p = 100 * day[1] / day[0];
+        bar.className = p === 100 ? 'full' : p >= 95 ? 'some' : 'poor';
+        bar.title = `${key}: ${fmt(p)} (${day[1]} of ${day[0]} checks)`;
+      } else bar.title = `${key}: no checks yet`;
+      bars.append(bar);
+    }
+    svc.append(bars);
+    const scale = el('div', 'scale');
+    scale.append(el('span', null, '90 days ago'), el('span', null, `7 days: ${fmt(pct(v.days, 7))}`), el('span', null, 'today'));
+    svc.append(scale);
+    list.append(svc);
+  }
+
+  const ul = document.getElementById('incidents');
+  ul.replaceChildren();
+  if (!s.incidents.length) ul.append(el('li', 'empty', 'None recorded.'));
+  for (const x of s.incidents.slice(0, 15)) {
+    const li = el('li');
+    li.append(el('div', null, `${x.name}: ${x.error}`));
+    li.append(el('div', 'when', x.end ? `${when(x.start)} · down for ${span(x.start, x.end)}` : `${when(x.start)} · still down`));
+    ul.append(li);
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

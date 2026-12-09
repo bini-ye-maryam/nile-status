@@ -1,0 +1,35 @@
+# Every five minutes (GitHub may run it a few minutes late when busy).
+name: Check
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: check
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node check.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Save the result for the status page
+        run: |
+          git config user.name 'nile-status'
+          git config user.email 'nile-status@users.noreply.github.com'
+          git add docs/status.json
+          git commit -q -m "check $(date -u +%FT%TZ)" || exit 0
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
