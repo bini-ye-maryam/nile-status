@@ -61,6 +61,20 @@ async function github(method, path, body) {
   return res.ok ? res.json() : null;
 }
 
+// The same alert on Telegram (secrets TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID).
+async function telegram(text) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chat = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chat) return;
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
+  }).catch((e) => ({ ok: false, statusText: e.message }));
+  if (!res.ok) console.error(`Telegram: ${res.status ?? ''} ${res.statusText}`);
+}
+const PAGE = `https://${OWNER_TO_ALERT}.github.io/nile-status/`;
+
 const minutes = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
 const addis = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Addis_Ababa', dateStyle: 'medium', timeStyle: 'short' }) + ' (Addis Ababa)';
 
@@ -86,10 +100,16 @@ for (const [i, t] of TARGETS.entries()) {
     state.incidents.unshift({ service: t.id, name: t.name, start: now, end: null, error: r.error });
     const issue = await github('POST', '/issues', {
       title: `DOWN: ${t.name}`,
-      body: `@${OWNER_TO_ALERT} **${t.name}** stopped answering at ${addis(now)}.\n\n- Address: ${t.url}\n- What happened: ${r.error}\n\nThis issue closes by itself when it is back. Status page: https://${OWNER_TO_ALERT}.github.io/nile-status/`,
+      body: `@${OWNER_TO_ALERT} **${t.name}** stopped answering at ${addis(now)}.\n\n- Address: ${t.url}\n- What happened: ${r.error}\n\nThis issue closes by itself when it is back. Status page: ${PAGE}`,
       labels: ['outage'],
     });
     s.issue = issue?.number ?? null;
+    await telegram(`🔴 DOWN: ${t.name}
+${addis(now)}
+${r.error}
+${t.url}
+
+Status: ${PAGE}`);
     console.log(`DOWN ${t.id}: ${r.error}`);
   } else if (!s.up && r.ok) {
     const incident = state.incidents.find((x) => x.service === t.id && !x.end);
@@ -98,6 +118,10 @@ for (const [i, t] of TARGETS.entries()) {
       await github('POST', `/issues/${s.issue}/comments`, { body: `@${OWNER_TO_ALERT} **${t.name}** is back, at ${addis(now)}, after about ${minutes(s.since, now)} minute(s).` });
       await github('PATCH', `/issues/${s.issue}`, { state: 'closed', state_reason: 'completed' });
     }
+    await telegram(`✅ BACK: ${t.name}
+${addis(now)}, after about ${minutes(s.since, now)} minute(s)
+
+Status: ${PAGE}`);
     s.up = true;
     s.since = now;
     s.issue = null;
